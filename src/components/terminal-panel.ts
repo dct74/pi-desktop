@@ -230,6 +230,7 @@ export class TerminalPanel {
 			this.xterm.loadAddon(this.fitAddon);
 			this.applyTheme();
 			this.xterm.open(viewport);
+			await this.attachWebglRenderer(viewport);
 			this.fitAddon.fit();
 			this.installKeyboardBindings();
 			this.installClipboardEventHandlers(this.container);
@@ -241,6 +242,28 @@ export class TerminalPanel {
 				this.fitAddon?.fit();
 			});
 			this.resizeObserver.observe(viewport);
+		}
+	}
+
+	/**
+	 * xterm's core ships a DOM renderer only; GPU rendering comes from the WebGL
+	 * addon. Load it lazily and keep the DOM renderer whenever WebGL2 is not
+	 * available (software compositing, remote sessions, lost context).
+	 */
+	private async attachWebglRenderer(viewport: HTMLElement): Promise<void> {
+		if (!this.xterm) return;
+		const terminal = this.xterm;
+		try {
+			const { WebglAddon } = await import("@xterm/addon-webgl");
+			if (this.xterm !== terminal || !viewport.isConnected) return;
+			const addon = new WebglAddon();
+			addon.onContextLoss(() => {
+				console.warn("xterm WebGL context lost; falling back to the DOM renderer");
+				addon.dispose();
+			});
+			terminal.loadAddon(addon);
+		} catch (err) {
+			console.warn("xterm WebGL renderer unavailable; using the DOM renderer:", err);
 		}
 	}
 
