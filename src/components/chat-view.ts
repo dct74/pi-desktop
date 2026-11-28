@@ -4232,10 +4232,12 @@ export class ChatView {
 	private renderMessageTimeline(): TemplateResult[] {
 		const messageWindow = this.currentMessageWindow();
 		const offset = messageWindow.startIndex;
+		// A compaction marker that sits above the window must not fall back to the end of the list.
+		const compactionInsertIndex = mapCompactionIndexToWindow(this.compactionInsertIndex, messageWindow);
 		return renderMessageTimelineRows({
 			messages: offset > 0 ? this.messages.slice(offset) : this.messages,
-			compactionCycle: this.compactionCycle,
-			compactionInsertIndex: mapCompactionIndexToWindow(this.compactionInsertIndex, messageWindow),
+			compactionCycle: compactionInsertIndex === null ? null : this.compactionCycle,
+			compactionInsertIndex,
 			collectAssistantWorkflow: (index) => {
 				const candidate = this.collectAssistantWorkflow(index + offset);
 				if (!candidate) return null;
