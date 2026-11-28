@@ -113,6 +113,8 @@ const DEBUG_OVERLAY_STORAGE_KEY = "pi-desktop.debug-overlay.v1";
 const CLI_UPDATE_NOTICE_STORAGE_KEY = "pi-desktop.cli-update-notice-at.v1";
 const DESKTOP_UPDATE_NOTICE_STORAGE_KEY = "pi-desktop.desktop-update-notice-at.v1";
 const UPDATE_NOTICE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+/** Update checks shell out to `pi --version` and `npm view` (~2s, network); cache them. */
+const CLI_UPDATE_STATUS_TTL_MS = 10 * 60 * 1000;
 const AUTH_CONFIG_RELOAD_DEBOUNCE_MS = 550;
 const AUTH_CONFIG_FALLBACK_POLL_MS = 2_500;
 const AUTH_CONFIG_SNAPSHOT_MISSING = "__pi-desktop-auth-missing__";
@@ -147,6 +149,7 @@ let preferredPiBinaryPath: string | null = null;
 let cliUpdatePollingTimer: ReturnType<typeof setInterval> | null = null;
 let desktopUpdatePollingTimer: ReturnType<typeof setInterval> | null = null;
 let cliUpdateChecking = false;
+let cliUpdateStatusCheckedAt = 0;
 let desktopUpdateChecking = false;
 
 let projectSwitchTask: Promise<void> = Promise.resolve();
@@ -2759,7 +2762,8 @@ async function ensureRuntimeForSessionTab(
 			normalizeProjectPath(getSessionTabProjectPath(sessionTab) ?? getWorkspaceActiveProjectPath(workspace)) === normalizeProjectPath(projectPath)
 		) {
 			setActiveRuntime(runtime);
-			await refreshCliUpdateStatus();
+			// Never block session activation on the CLI/npm update probe.
+			void refreshCliUpdateStatus();
 		}
 		return runtime;
 	} catch (err) {
@@ -2985,7 +2989,9 @@ function applyCliStatusToTitlebar(): void {
 
 async function refreshCliUpdateStatus(): Promise<void> {
 	if (cliUpdateChecking) return;
+	if (cliUpdateStatusCheckedAt && Date.now() - cliUpdateStatusCheckedAt < CLI_UPDATE_STATUS_TTL_MS) return;
 	cliUpdateChecking = true;
+	const startedAt = performance.now();
 	try {
 		cliUpdateStatus = await rpcBridge.getCliUpdateStatus();
 		if (cliUpdateStatus?.update_available && shouldNotifyCliUpdate()) {
@@ -3000,6 +3006,8 @@ async function refreshCliUpdateStatus(): Promise<void> {
 		cliUpdateStatus = null;
 	} finally {
 		cliUpdateChecking = false;
+		cliUpdateStatusCheckedAt = Date.now();
+		recordDebugTrace(`cliUpdateStatus checked in ${Math.round(performance.now() - startedAt)}ms`);
 		syncCliUpdateUiHint();
 		applyCliStatusToTitlebar();
 	}
