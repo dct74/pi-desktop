@@ -133,6 +133,7 @@ Detailed capability map: [`FEATURE_MAPPING.md`](./FEATURE_MAPPING.md)
 
 ```bash
 brew tap dct74/pi-desktop
+brew trust dct74/pi-desktop   # Homebrew 7+ requires trusting third-party taps
 brew install --cask pi-desktop
 ```
 
