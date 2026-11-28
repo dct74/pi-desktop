@@ -2762,8 +2762,6 @@ async function ensureRuntimeForSessionTab(
 			normalizeProjectPath(getSessionTabProjectPath(sessionTab) ?? getWorkspaceActiveProjectPath(workspace)) === normalizeProjectPath(projectPath)
 		) {
 			setActiveRuntime(runtime);
-			// Never block session activation on the CLI/npm update probe.
-			void refreshCliUpdateStatus();
 		}
 		return runtime;
 	} catch (err) {
@@ -3340,8 +3338,9 @@ async function initialize(): Promise<void> {
 		}
 
 		await runStartupCompatibilityCheck();
-		await refreshCliUpdateStatus();
-		await refreshDesktopUpdateStatus();
+		// Update probes hit the network; never hold the window on them.
+		void refreshCliUpdateStatus();
+		void refreshDesktopUpdateStatus();
 		startCliUpdatePolling();
 		startDesktopUpdatePolling();
 		void startAuthConfigChangeMonitor();
