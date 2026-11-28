@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 
 import {
 	DEFAULT_VISIBLE_MESSAGES,
+	HISTORY_BACKLOG_TRIGGER_PX,
 	HISTORY_PAGE_SIZE,
 	computeMessageWindow,
 	mapCompactionIndexToWindow,
+	shouldLoadEarlierMessages,
 } from "../src/components/chat-view/history-window.ts";
 
 test("short histories render in full", () => {
@@ -44,4 +46,14 @@ test("compaction markers above the window are hidden, inside ones shift", () => 
 	assert.equal(mapCompactionIndexToWindow(window.startIndex - 1, window), null);
 	assert.equal(mapCompactionIndexToWindow(window.startIndex, window), 0);
 	assert.equal(mapCompactionIndexToWindow(900, window), 900 - window.startIndex);
+});
+
+test("auto-loads earlier messages only at the top of the scroll area", () => {
+	const base = { hiddenCount: 120, loading: false };
+	assert.equal(shouldLoadEarlierMessages({ ...base, scrollTop: 0 }), true);
+	assert.equal(shouldLoadEarlierMessages({ ...base, scrollTop: 8 }), true);
+	assert.equal(shouldLoadEarlierMessages({ ...base, scrollTop: 40 }), false);
+	assert.equal(shouldLoadEarlierMessages({ ...base, scrollTop: 400 }), false);
+	assert.equal(shouldLoadEarlierMessages({ hiddenCount: 0, loading: false, scrollTop: 0 }), false);
+	assert.equal(shouldLoadEarlierMessages({ hiddenCount: 120, loading: true, scrollTop: 0 }), false);
 });

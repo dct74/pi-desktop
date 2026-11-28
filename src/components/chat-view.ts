@@ -128,6 +128,7 @@ import {
 	HISTORY_PAGE_SIZE,
 	computeMessageWindow,
 	mapCompactionIndexToWindow,
+	shouldLoadEarlierMessages,
 	type MessageWindow,
 } from "./chat-view/history-window.js";
 import {
@@ -455,6 +456,7 @@ export class ChatView {
 	private messages: UiMessage[] = [];
 	/** How many trailing messages the timeline renders; grows when the user loads earlier history. */
 	private messageWindowRequested: number = DEFAULT_VISIBLE_MESSAGES;
+	private messageWindowLoading = false;
 	private inputText = "";
 	private state: RpcSessionState | null = null;
 	private isConnected = false;
@@ -3807,10 +3809,22 @@ export class ChatView {
 	private handleChatScroll(event: Event): void {
 		const target = event.currentTarget as HTMLElement | null;
 		if (!target) return;
+		this.maybeLoadEarlierMessages(target);
 		const nextFollow = this.isNearChatBottom(target);
 		if (this.autoFollowChat === nextFollow) return;
 		this.autoFollowChat = nextFollow;
 		this.render();
+	}
+
+	/** Reaching the top of the timeline pages in the next chunk of history. */
+	private maybeLoadEarlierMessages(target: HTMLElement): void {
+		const shouldLoad = shouldLoadEarlierMessages({
+			hiddenCount: this.currentMessageWindow().hiddenCount,
+			loading: this.messageWindowLoading,
+			scrollTop: target.scrollTop,
+		});
+		if (!shouldLoad) return;
+		this.showEarlierMessages();
 	}
 
 	private jumpToLatest(): void {
@@ -4207,13 +4221,20 @@ export class ChatView {
 	}
 
 	private showEarlierMessages(): void {
+		if (this.messageWindowLoading) return;
+		this.messageWindowLoading = true;
 		const previousScrollHeight = this.scrollContainer?.scrollHeight ?? 0;
 		this.messageWindowRequested += HISTORY_PAGE_SIZE;
 		this.render();
 		// Keep the viewport anchored on the messages the user was already reading.
 		requestAnimationFrame(() => {
-			if (!this.scrollContainer) return;
-			this.scrollContainer.scrollTop += this.scrollContainer.scrollHeight - previousScrollHeight;
+			if (this.scrollContainer) {
+				this.scrollContainer.scrollTop += this.scrollContainer.scrollHeight - previousScrollHeight;
+			}
+			// Short cooldown so one long flick cannot pull the whole history at once.
+			setTimeout(() => {
+				this.messageWindowLoading = false;
+			}, 200);
 		});
 	}
 
@@ -4222,8 +4243,14 @@ export class ChatView {
 		if (hiddenCount <= 0) return nothing;
 		return html`
 			<div class="chat-history-backlog">
-				<button class="chat-history-backlog-button" @click=${() => this.showEarlierMessages()}>
-					Show ${Math.min(hiddenCount, HISTORY_PAGE_SIZE)} earlier messages (${hiddenCount} hidden)
+				<button
+					class="chat-history-backlog-button"
+					?disabled=${this.messageWindowLoading}
+					@click=${() => this.showEarlierMessages()}
+				>
+					${this.messageWindowLoading
+						? "Loading earlier messages…"
+						: `Show ${Math.min(hiddenCount, HISTORY_PAGE_SIZE)} earlier messages (${hiddenCount} hidden)`}
 				</button>
 			</div>
 		`;

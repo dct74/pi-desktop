@@ -10,6 +10,8 @@
 
 export const DEFAULT_VISIBLE_MESSAGES = 60;
 export const HISTORY_PAGE_SIZE = 60;
+/** How close to the top of the scroll area triggers the next page. */
+export const HISTORY_BACKLOG_TRIGGER_PX = 32;
 
 export interface MessageWindow {
 	/** Index into the full message array of the first rendered message. */
@@ -34,4 +36,17 @@ export function mapCompactionIndexToWindow(
 	if (absoluteIndex === null) return null;
 	if (absoluteIndex < window.startIndex) return null;
 	return absoluteIndex - window.startIndex;
+}
+
+/** Scrolling to the top pulls in the next page, unless a load is already running. */
+export function shouldLoadEarlierMessages(params: {
+	hiddenCount: number;
+	loading: boolean;
+	scrollTop: number;
+	triggerPx?: number;
+}): boolean {
+	if (params.loading) return false;
+	if (params.hiddenCount <= 0) return false;
+	const trigger = params.triggerPx ?? HISTORY_BACKLOG_TRIGGER_PX;
+	return params.scrollTop <= trigger;
 }
