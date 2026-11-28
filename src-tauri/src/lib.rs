@@ -855,7 +855,7 @@ async fn rpc_ui_response(
 }
 
 /// Session info for listing
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SessionInfo {
     pub id: String,
     pub name: Option<String>,
@@ -952,8 +952,73 @@ fn get_created_at_ms(path: &Path) -> i64 {
         .unwrap_or(0)
 }
 
+/// Parsed session summaries keyed by path, invalidated by size + mtime.
+///
+/// `list_sessions` runs on every sidebar refresh and used to re-read and
+/// re-parse every session file in `~/.pi/agent/sessions` (tens of MB for a
+/// long-lived agent dir). Parsing is now memoised per file identity, so an
+/// unchanged session costs one stat instead of a full JSONL scan.
+#[derive(Clone)]
+struct CachedSessionInfo {
+    size: u64,
+    modified_at: i64,
+    info: SessionInfo,
+}
+
+fn session_info_cache() -> &'static Mutex<HashMap<PathBuf, CachedSessionInfo>> {
+    static CACHE: std::sync::OnceLock<Mutex<HashMap<PathBuf, CachedSessionInfo>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[cfg(test)]
+static SESSION_TEST_PARSE_COUNT: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+fn count_session_parse() {
+    #[cfg(test)]
+    SESSION_TEST_PARSE_COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Drop cache entries for sessions that disappeared from disk.
+fn prune_session_info_cache(known_paths: &HashSet<PathBuf>) {
+    let Ok(mut cache) = session_info_cache().lock() else {
+        return;
+    };
+    cache.retain(|path, _| known_paths.contains(path));
+}
+
 fn parse_session_info(path: &Path) -> Option<SessionInfo> {
-    let content = fs::read_to_string(path).ok()?;
+    let metadata = fs::metadata(path).ok()?;
+    let size = metadata.len();
+    let modified_at = get_modified_at_ms(path);
+
+    if let Ok(cache) = session_info_cache().lock() {
+        if let Some(cached) = cache.get(path) {
+            if cached.size == size && cached.modified_at == modified_at {
+                return Some(cached.info.clone());
+            }
+        }
+    }
+
+    let info = read_session_info(path, size, modified_at)?;
+    if let Ok(mut cache) = session_info_cache().lock() {
+        cache.insert(
+            path.to_path_buf(),
+            CachedSessionInfo {
+                size,
+                modified_at,
+                info: info.clone(),
+            },
+        );
+    }
+    Some(info)
+}
+
+/// Stream a session JSONL file, keeping only the fields the sidebar needs.
+fn read_session_info(path: &Path, _size: u64, modified_at: i64) -> Option<SessionInfo> {
+    count_session_parse();
+    let file = fs::File::open(path).ok()?;
 
     let mut id = path
         .file_stem()
@@ -965,22 +1030,30 @@ fn parse_session_info(path: &Path) -> Option<SessionInfo> {
     let mut tokens: u64 = 0;
     let mut cost: f64 = 0.0;
 
-    for line in content.lines() {
+    let mut reader = BufReader::with_capacity(256 * 1024, file);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(_) => break,
+        }
         if line.trim().is_empty() {
             continue;
         }
 
-        let entry = match serde_json::from_str::<serde_json::Value>(line) {
+        let entry = match serde_json::from_str::<SessionEntryLine>(line.trim_end()) {
             Ok(v) => v,
             Err(_) => continue,
         };
 
-        match entry.get("type").and_then(|t| t.as_str()) {
+        match entry.type_.as_deref() {
             Some("session") => {
-                if let Some(session_id) = entry.get("id").and_then(|v| v.as_str()) {
+                if let Some(session_id) = entry.id.as_deref() {
                     id = session_id.to_string();
                 }
-                if let Some(session_cwd) = entry.get("cwd").and_then(|v| v.as_str()) {
+                if let Some(session_cwd) = entry.cwd.as_deref() {
                     let trimmed = session_cwd.trim();
                     if !trimmed.is_empty() {
                         cwd = Some(trimmed.to_string());
@@ -988,7 +1061,7 @@ fn parse_session_info(path: &Path) -> Option<SessionInfo> {
                 }
             }
             Some("session_info") => {
-                if let Some(session_name) = entry.get("name").and_then(|v| v.as_str()) {
+                if let Some(session_name) = entry.name.as_deref() {
                     let trimmed = session_name.trim();
                     if !trimmed.is_empty() {
                         name = Some(trimmed.to_string());
@@ -996,23 +1069,12 @@ fn parse_session_info(path: &Path) -> Option<SessionInfo> {
                 }
             }
             Some("message") => {
-                let message = entry.get("message");
-                let role = message.and_then(|m| m.get("role")).and_then(|r| r.as_str());
-                if role == Some("assistant") {
-                    let message_tokens = message
-                        .and_then(|m| m.get("usage"))
-                        .and_then(|u| u.get("totalTokens"))
-                        .and_then(|t| t.as_u64())
-                        .unwrap_or(0);
-                    tokens = tokens.saturating_add(message_tokens);
-
-                    let message_cost = message
-                        .and_then(|m| m.get("usage"))
-                        .and_then(|u| u.get("cost"))
-                        .and_then(|c| c.get("total"))
-                        .and_then(|c| c.as_f64())
-                        .unwrap_or(0.0);
-                    cost += message_cost;
+                if let Some(message) = entry.message {
+                    if message.role.as_deref() == Some("assistant") {
+                        let usage = message.usage.unwrap_or_default();
+                        tokens = tokens.saturating_add(usage.total_tokens.unwrap_or(0));
+                        cost += usage.cost.and_then(|c| c.total).unwrap_or(0.0);
+                    }
                 }
             }
             _ => {}
@@ -1025,10 +1087,39 @@ fn parse_session_info(path: &Path) -> Option<SessionInfo> {
         path: path.to_string_lossy().to_string(),
         cwd,
         created_at: get_created_at_ms(path),
-        modified_at: get_modified_at_ms(path),
+        modified_at,
         tokens,
         cost,
     })
+}
+
+/// The subset of a session JSONL record the session list needs.
+#[derive(Deserialize)]
+struct SessionEntryLine {
+    #[serde(rename = "type")]
+    type_: Option<String>,
+    id: Option<String>,
+    cwd: Option<String>,
+    name: Option<String>,
+    message: Option<SessionEntryMessage>,
+}
+
+#[derive(Deserialize)]
+struct SessionEntryMessage {
+    role: Option<String>,
+    usage: Option<SessionEntryUsage>,
+}
+
+#[derive(Default, Deserialize)]
+struct SessionEntryUsage {
+    #[serde(rename = "totalTokens")]
+    total_tokens: Option<u64>,
+    cost: Option<SessionEntryCost>,
+}
+
+#[derive(Deserialize)]
+struct SessionEntryCost {
+    total: Option<f64>,
 }
 
 /// List all sessions from pi's session directory (~/.pi/agent/sessions)
@@ -1044,6 +1135,8 @@ async fn list_sessions(app: AppHandle) -> Result<Vec<SessionInfo>, String> {
 
     let mut files = Vec::new();
     collect_session_files_recursive(&sessions_dir, &mut files);
+
+    prune_session_info_cache(&files.iter().cloned().collect::<HashSet<_>>());
 
     let mut sessions = files
         .iter()
@@ -2452,4 +2545,160 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod session_info_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static SESSION_TEST_SEQ: AtomicU64 = AtomicU64::new(0);
+
+    struct TempSession {
+        dir: PathBuf,
+        path: PathBuf,
+    }
+
+    impl TempSession {
+        fn new(label: &str, contents: &str) -> Self {
+            let unique = SESSION_TEST_SEQ.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "pi-desktop-session-test-{}-{}-{}",
+                std::process::id(),
+                label,
+                unique
+            ));
+            fs::create_dir_all(&dir).expect("create temp dir");
+            let path = dir.join("2026-01-01T00-00-00-000Z_session.jsonl");
+            fs::write(&path, contents).expect("write session");
+            Self { dir, path }
+        }
+
+        fn rewrite(&self, contents: &str) {
+            fs::write(&self.path, contents).expect("rewrite session");
+        }
+    }
+
+    impl Drop for TempSession {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    const SAMPLE: &str = concat!(
+        r#"{"type":"session","version":3,"id":"session-abc","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/tmp/project"}"#,
+        "\n",
+        r#"{"type":"session_info","name":"My session"}"#,
+        "\n",
+        r#"{"type":"message","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}"#,
+        "\n",
+        r#"{"type":"message","message":{"role":"assistant","content":[],"usage":{"input":10,"output":5,"totalTokens":15,"cost":{"total":0.25}}}}"#,
+        "\n",
+        r#"{"type":"message","message":{"role":"assistant","content":[],"usage":{"input":2,"output":3,"totalTokens":5,"cost":{"total":0.5}}}}"#,
+        "\n",
+        "not json at all\n",
+        "\n",
+    );
+
+    #[test]
+    fn parses_metadata_and_usage_totals() {
+        let session = TempSession::new("metadata", SAMPLE);
+        let info = parse_session_info(&session.path).expect("parse session");
+
+        assert_eq!(info.id, "session-abc");
+        assert_eq!(info.name.as_deref(), Some("My session"));
+        assert_eq!(info.cwd.as_deref(), Some("/tmp/project"));
+        assert_eq!(info.tokens, 20);
+        assert!((info.cost - 0.75).abs() < f64::EPSILON);
+        assert_eq!(info.path, session.path.to_string_lossy());
+    }
+
+    #[test]
+    fn tolerates_sessions_without_optional_entries() {
+        let session = TempSession::new("minimal", "{\"type\":\"session\",\"id\":\"only-id\"}\n");
+        let info = parse_session_info(&session.path).expect("parse session");
+
+        assert_eq!(info.id, "only-id");
+        assert_eq!(info.name, None);
+        assert_eq!(info.cwd, None);
+        assert_eq!(info.tokens, 0);
+        assert_eq!(info.cost, 0.0);
+    }
+
+    /// Prints cold/warm timings against the real session directory.
+    /// Run with: cargo test bench_real_session_dir -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bench_real_session_dir() {
+        let home = std::env::var("HOME").expect("HOME");
+        let dir = PathBuf::from(home).join(".pi/agent/sessions");
+        if !dir.exists() {
+            eprintln!("no session dir at {}", dir.display());
+            return;
+        }
+        let mut files = Vec::new();
+        collect_session_files_recursive(&dir, &mut files);
+        let total_bytes: u64 = files
+            .iter()
+            .filter_map(|p| fs::metadata(p).ok())
+            .map(|m| m.len())
+            .sum();
+
+        session_info_cache().lock().expect("cache").clear();
+        let cold = std::time::Instant::now();
+        let parsed = files.iter().filter_map(|p| parse_session_info(p)).count();
+        let cold_elapsed = cold.elapsed();
+
+        let warm = std::time::Instant::now();
+        for _ in 0..5 {
+            let _ = files.iter().filter_map(|p| parse_session_info(p)).count();
+        }
+        let warm_elapsed = warm.elapsed() / 5;
+
+        println!(
+            "{} files / {:.1}MB -> parsed {} | cold {:?} | warm {:?} per listing",
+            files.len(),
+            total_bytes as f64 / 1024.0 / 1024.0,
+            parsed,
+            cold_elapsed,
+            warm_elapsed
+        );
+    }
+
+    #[test]
+    fn repeated_listing_of_unchanged_files_skips_reparsing() {
+        let session = TempSession::new("cache-hit", SAMPLE);
+        parse_session_info(&session.path).expect("first parse");
+        let after_first = SESSION_TEST_PARSE_COUNT.load(Ordering::Relaxed);
+
+        for _ in 0..5 {
+            let info = parse_session_info(&session.path).expect("cached parse");
+            assert_eq!(info.tokens, 20);
+        }
+
+        assert_eq!(
+            SESSION_TEST_PARSE_COUNT.load(Ordering::Relaxed),
+            after_first,
+            "unchanged session files must be served from cache"
+        );
+    }
+
+    #[test]
+    fn rewritten_sessions_are_reparsed() {
+        let session = TempSession::new("cache-invalidate", SAMPLE);
+        parse_session_info(&session.path).expect("first parse");
+        let after_first = SESSION_TEST_PARSE_COUNT.load(Ordering::Relaxed);
+
+        let rewritten = concat!(
+            "{\"type\":\"session\",\"version\":3,\"id\":\"session-abc\",\"cwd\":\"/tmp/project\"}",
+            "\n",
+            "{\"type\":\"message\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":{\"totalTokens\":7,\"cost\":{\"total\":0.125}}}}",
+            "\n",
+        );
+        session.rewrite(rewritten);
+
+        let info = parse_session_info(&session.path).expect("reparse");
+        assert_eq!(info.tokens, 7);
+        assert!(SESSION_TEST_PARSE_COUNT.load(Ordering::Relaxed) > after_first);
+    }
 }
