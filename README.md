@@ -1,5 +1,18 @@
 # Pi Desktop
 
+> **This is a community fork.** It is based on
+> [gustavonline/pi-desktop](https://github.com/gustavonline/pi-desktop) and keeps
+> its MIT license and architecture (Tauri shell + the real `pi` CLI runtime).
+> All credit for the original app belongs to the upstream authors — please
+> report upstream bugs there, and fork-specific issues
+> [here](https://github.com/dct74/pi-desktop/issues).
+>
+> What this fork changes on top of upstream `v1.0.0`: full pi RPC coverage with
+> a test that fails when a pi release adds a command, startup-only update checks
+> (opening a session no longer waits on the network), paged message rendering
+> for long sessions, cached session listing, and the `@earendil-works` npm scope
+> fix. See [CHANGELOG.md](./CHANGELOG.md) for the full list.
+
 A native-feeling desktop shell for the **Pi Coding Agent** CLI (`pi --mode rpc`).
 
 <p align="left">
@@ -116,12 +129,26 @@ Detailed capability map: [`FEATURE_MAPPING.md`](./FEATURE_MAPPING.md)
 
 ## Download
 
-Go to **[Releases](https://github.com/gustavonline/pi-desktop/releases)** and download:
-- macOS: `.dmg` + app bundle archive (`.app.tar.gz`)
+### Homebrew (macOS, this fork)
+
+```bash
+brew tap dct74/pi-desktop
+brew install --cask pi-desktop
+```
+
+The cask pulls the release `.dmg` from this repository and clears the quarantine
+flag, since the build is not notarized. `brew upgrade --cask pi-desktop` updates
+it (or `brew reinstall --cask pi-desktop` after a new release).
+
+### Manual install
+
+Releases for this fork: **[Releases](https://github.com/dct74/pi-desktop/releases)**.
+- macOS: `.dmg` (Apple Silicon; Intel builds are not produced here)
 - Windows: `.exe` (NSIS installer) and/or `.msi`
 - Linux: `.AppImage` and `.deb`
 
-Latest stable release: **[`v1.0.0`](https://github.com/gustavonline/pi-desktop/releases/tag/v1.0.0)** (2026-04-13).
+Upstream releases (all platforms, newer upstream features):
+**[gustavonline/pi-desktop releases](https://github.com/gustavonline/pi-desktop/releases)**.
 
 If no release is available yet, follow **Build from source** below.
 

@@ -4,6 +4,33 @@ All notable changes to this project are documented in this file.
 
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0] - 2026-11-29
+
+Community fork maintained on top of [gustavonline/pi-desktop](https://github.com/gustavonline/pi-desktop).
+
+### Added
+- Homebrew cask (`brew install --cask dct74/pi-desktop/pi-desktop`).
+- RPC coverage guard: `npm test` reads the protocol types shipped inside the installed `pi` and fails when a pi release adds or renames a command the app does not send.
+- Full RPC surface: `clear_queue` (`/clear-queue`), `clone` (`/clone`), `get_available_thinking_levels`, `get_entries`, `get_tree`.
+- Thinking level picker now reflects the levels the active model reports, including pi's `max`.
+- Message timeline pages history in automatically when the top is reached.
+
+### Changed
+- CLI release info comes from `https://pi.dev/api/latest-version` (what the pi CLI itself checks) instead of an `npm view` subprocess, and the npm package name follows the `@earendil-works` scope rename.
+- Update probes run once at startup in the background instead of on every session activation.
+- Session metadata is cached per (path, size, mtime) so the sidebar stop re-reading every session file.
+- xterm is imported on demand; the settings panel is built on first open.
+- Version checks use `curl` instead of a linked TLS stack (-5.3MB bundle).
+
+### Fixed
+- Opening a session waited ~2s on a network-bound CLI update check before showing messages.
+- Long sessions rendered every message at once; the timeline now starts with the last 60.
+- Compaction markers above the visible window no longer jump to the end of the timeline.
+- Notification click handling follows the plugin 2.8 `onAction` payload.
+- `@tauri-apps/*` versions are pinned to the Rust crate set, so `tauri build` no longer aborts on a version mismatch.
+- Changelog lookup and install hints follow the `@earendil-works` npm scope.
+- Dropped the unused `pi-cursor-agent` dependency, whose peer copy of pi shadowed the user's install for npm scripts.
+
 ## [Unreleased]
 
 ### Changed
