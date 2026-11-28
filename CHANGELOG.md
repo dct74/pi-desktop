@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.0] - 2026-11-29
+
+### Changed
+- The docked terminal renders through xterm's WebGL addon instead of the DOM renderer (one element per character), loaded lazily on first open and falling back to DOM when a WebGL2 context is unavailable or lost.
+
 ## [1.1.1] - 2026-11-29
 
 ### Fixed
