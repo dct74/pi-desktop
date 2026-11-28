@@ -10,7 +10,14 @@
  */
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { type Options as DesktopNotificationOptions, isPermissionGranted, onAction, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
+import {
+	type ActionPerformed as DesktopNotificationAction,
+	type Options as DesktopNotificationOptions,
+	isPermissionGranted,
+	onAction,
+	requestPermission,
+	sendNotification,
+} from "@tauri-apps/plugin-notification";
 import { html, render, type TemplateResult } from "lit";
 import { rpcBridge } from "../rpc/bridge.js";
 
@@ -425,6 +432,16 @@ export class ExtensionUiHandler {
 		};
 	}
 
+	/**
+	 * `onAction` hands back an `ActionPerformed` record; only some platforms keep
+	 * the original notification payload on it, so fall back to the last target.
+	 */
+	private extractNotificationActionTargetFromEvent(event: DesktopNotificationAction): NotificationActionTarget | null {
+		const notification = event?.notification as (DesktopNotificationOptions & { extra?: unknown }) | null | undefined;
+		if (!notification) return null;
+		return this.extractNotificationActionTarget(notification);
+	}
+
 	private extractNotificationActionTarget(notification: DesktopNotificationOptions): NotificationActionTarget | null {
 		const extra = notification.extra as Record<string, unknown> | undefined;
 		if (!extra) return null;
@@ -488,12 +505,12 @@ export class ExtensionUiHandler {
 	private ensureDesktopNotificationActionListener(): void {
 		if (this.notificationActionListenerRegistered) return;
 		this.notificationActionListenerRegistered = true;
-		void onAction(async (notification: DesktopNotificationOptions) => {
+		void onAction(async (event: DesktopNotificationAction) => {
 			this.trace("notify:action-clicked");
 			await this.focusDesktopWindowFromNotification().catch(() => {
 				/* ignore */
 			});
-			const directTarget = this.extractNotificationActionTarget(notification);
+			const directTarget = this.extractNotificationActionTargetFromEvent(event);
 			const usedFallback = !directTarget && !!this.lastNotificationActionTarget;
 			const target = directTarget ?? this.lastNotificationActionTarget;
 			if (!target) {
