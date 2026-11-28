@@ -19,7 +19,8 @@
 		"build:frontend": "npx vite build",
 		"build": "tauri build",
 		"preview": "vite preview",
-		"check": "tsc --noEmit"
+		"check": "tsc --noEmit",
+		"test": "node --test tests/"
 	},
 	"dependencies": {
 		"@mariozechner/mini-lit": "^0.2.0",
@@ -38,6 +39,7 @@
 	},
 	"devDependencies": {
 		"@tauri-apps/cli": "^2.12.5",
+		"@types/node": "^24.0.0",
 		"typescript": "^5.7.3",
 		"vite": "^7.1.6"
 	}

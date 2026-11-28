@@ -4579,6 +4579,27 @@ body.file-split-resizing #file-split-resize-handle::after {
 	scrollbar-gutter: stable;
 }
 
+.chat-history-backlog {
+	display: flex;
+	justify-content: center;
+	padding: 6px 0 10px;
+}
+
+.chat-history-backlog-button {
+	padding: 4px 12px;
+	border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--bg-elev) 70%, transparent);
+	color: color-mix(in srgb, var(--text) 72%, var(--muted));
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.chat-history-backlog-button:hover {
+	background: color-mix(in srgb, var(--bg-elev) 92%, transparent);
+	color: var(--text);
+}
+
 .chat-jump-latest {
 	position: absolute;
 	left: 50%;

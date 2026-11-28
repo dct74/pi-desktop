@@ -124,6 +124,13 @@ import {
 	type AssistantWorkflowCandidate,
 } from "./chat-view/workflow-utils.js";
 import {
+	DEFAULT_VISIBLE_MESSAGES,
+	HISTORY_PAGE_SIZE,
+	computeMessageWindow,
+	mapCompactionIndexToWindow,
+	type MessageWindow,
+} from "./chat-view/history-window.js";
+import {
 	displayProviderLabel as displayProviderLabelFromCatalog,
 	isOAuthProviderId as isOAuthProviderIdInCatalog,
 	normalizeAuthProviderArg as normalizeAuthProviderArgValue,
@@ -446,6 +453,8 @@ function piGlyphIcon(): TemplateResult {
 export class ChatView {
 	private container: HTMLElement;
 	private messages: UiMessage[] = [];
+	/** How many trailing messages the timeline renders; grows when the user loads earlier history. */
+	private messageWindowRequested: number = DEFAULT_VISIBLE_MESSAGES;
 	private inputText = "";
 	private state: RpcSessionState | null = null;
 	private isConnected = false;
@@ -713,6 +722,7 @@ export class ChatView {
 		this.collapsedAutoWorkflowIds.clear();
 		this.compactionCycle = null;
 		this.compactionInsertIndex = null;
+		this.messageWindowRequested = DEFAULT_VISIBLE_MESSAGES;
 		this.runningProviderAuthAction = null;
 		this.keepWorkflowExpandedUntilAssistantText = false;
 	}
@@ -4192,12 +4202,45 @@ export class ChatView {
 		});
 	}
 
+	private currentMessageWindow(): MessageWindow {
+		return computeMessageWindow(this.messages.length, this.messageWindowRequested);
+	}
+
+	private showEarlierMessages(): void {
+		const previousScrollHeight = this.scrollContainer?.scrollHeight ?? 0;
+		this.messageWindowRequested += HISTORY_PAGE_SIZE;
+		this.render();
+		// Keep the viewport anchored on the messages the user was already reading.
+		requestAnimationFrame(() => {
+			if (!this.scrollContainer) return;
+			this.scrollContainer.scrollTop += this.scrollContainer.scrollHeight - previousScrollHeight;
+		});
+	}
+
+	private renderHistoryBacklogRow(): TemplateResult | typeof nothing {
+		const hiddenCount = this.currentMessageWindow().hiddenCount;
+		if (hiddenCount <= 0) return nothing;
+		return html`
+			<div class="chat-history-backlog">
+				<button class="chat-history-backlog-button" @click=${() => this.showEarlierMessages()}>
+					Show ${Math.min(hiddenCount, HISTORY_PAGE_SIZE)} earlier messages (${hiddenCount} hidden)
+				</button>
+			</div>
+		`;
+	}
+
 	private renderMessageTimeline(): TemplateResult[] {
+		const messageWindow = this.currentMessageWindow();
+		const offset = messageWindow.startIndex;
 		return renderMessageTimelineRows({
-			messages: this.messages,
+			messages: offset > 0 ? this.messages.slice(offset) : this.messages,
 			compactionCycle: this.compactionCycle,
-			compactionInsertIndex: this.compactionInsertIndex,
-			collectAssistantWorkflow: (index) => this.collectAssistantWorkflow(index),
+			compactionInsertIndex: mapCompactionIndexToWindow(this.compactionInsertIndex, messageWindow),
+			collectAssistantWorkflow: (index) => {
+				const candidate = this.collectAssistantWorkflow(index + offset);
+				if (!candidate) return null;
+				return { ...candidate, nextIndex: candidate.nextIndex - offset };
+			},
 			renderAssistantWorkflow: (workflow) => this.renderAssistantWorkflow(workflow),
 			renderUserMessage: (message) => this.renderUserMessage(message),
 			hasRenderableAssistantContent: (message) => this.hasRenderableAssistantContent(message),
@@ -4771,7 +4814,7 @@ export class ChatView {
 					${!hasProject
 						? this.renderWelcomeDashboard()
 						: hasMessages
-							? html`${this.renderMessageTimeline()}`
+							? html`${this.renderHistoryBacklogRow()}${this.renderMessageTimeline()}`
 							: this.bindingStatusText
 								? this.renderBindingState()
 								: this.renderEmptyState()}
