@@ -18,6 +18,7 @@ interface RenderComposerControlsViewParams {
 	settingThinking: boolean;
 	thinkingValue: ThinkingLevel;
 	thinkingLabel: string;
+	thinkingLevels: ThinkingLevel[];
 	currentProvider: string;
 	currentModelId: string;
 	currentModelValue: string;
@@ -55,6 +56,7 @@ export function renderComposerControlsView({
 	settingThinking,
 	thinkingValue,
 	thinkingLabel,
+	thinkingLevels,
 	currentProvider,
 	currentModelId,
 	currentModelValue,
@@ -225,12 +227,7 @@ export function renderComposerControlsView({
 						?disabled=${interactionLocked || settingThinking}
 						@change=${(event: Event) => void onSetThinkingLevel((event.target as HTMLSelectElement).value as ThinkingLevel)}
 					>
-						<option value="off">off</option>
-						<option value="minimal">minimal</option>
-						<option value="low">low</option>
-						<option value="medium">medium</option>
-						<option value="high">high</option>
-						<option value="xhigh">xhigh</option>
+						${thinkingLevels.map((level) => html`<option value=${level}>${level}</option>`)}
 					</select>
 					<span class="thinking-select-caret">▾</span>
 				</div>

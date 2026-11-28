@@ -4569,6 +4569,15 @@ function renderApp(): void {
 		activateSidebarSession(projectId, sessionPath, sessionName, { label: "sidebar-session-select" });
 	});
 
+	chatView?.setOnSessionCloned((sessionPath) => {
+		const workspace = getActiveWorkspace();
+		if (!workspace || !sessionPath) return;
+		const projectId = getSessionTabProjectId(getActiveSessionTab(workspace)) ?? getWorkspaceActiveProjectId(workspace);
+		if (!projectId) return;
+		// pi already switched the runtime to the clone; open it as its own tab.
+		activateSidebarSession(projectId, sessionPath, undefined, { label: "session-clone" });
+	});
+
 	sidebar.setOnSessionFork((projectId, sessionPath, sessionName) => {
 		chatView?.openHistoryViewerForFork({ loading: true, sessionName });
 		activateSidebarSession(projectId, sessionPath, sessionName, {

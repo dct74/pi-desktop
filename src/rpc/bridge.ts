@@ -7,7 +7,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type QueueMode = "all" | "one-at-a-time";
 export type StreamingBehavior = "steer" | "followUp";
-export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface RpcStartOptions {
 	cliPath: string | null;
@@ -462,6 +462,40 @@ export class RpcBridge {
 		const response = await this.send({ type: "get_commands" });
 		const data = this.getData<{ commands: Array<Record<string, unknown>> }>(response);
 		return data.commands;
+	}
+
+	/** Thinking levels the active model actually accepts (pi may add levels). */
+	async getAvailableThinkingLevels(): Promise<ThinkingLevel[]> {
+		const response = await this.send({ type: "get_available_thinking_levels" });
+		const data = this.getData<{ levels: unknown }>(response);
+		const levels = Array.isArray(data.levels) ? data.levels : [];
+		return levels.filter((level): level is ThinkingLevel => typeof level === "string");
+	}
+
+	async clearQueue(): Promise<{ steering: unknown[]; followUp: unknown[] }> {
+		const response = await this.send({ type: "clear_queue" });
+		const data = this.getData<{ steering?: unknown[]; followUp?: unknown[] }>(response);
+		return { steering: data.steering ?? [], followUp: data.followUp ?? [] };
+	}
+
+	/** Copy the current session into a new one, leaving the original untouched. */
+	async cloneSession(): Promise<Record<string, unknown>> {
+		const response = await this.send({ type: "clone" });
+		return this.getData(response);
+	}
+
+	/** Flat session entries with the active leaf id, as pi stores them. */
+	async getEntries(): Promise<{ entries: Array<Record<string, unknown>>; leafId: string | null }> {
+		const response = await this.send({ type: "get_entries" });
+		const data = this.getData<{ entries?: Array<Record<string, unknown>>; leafId?: string | null }>(response);
+		return { entries: data.entries ?? [], leafId: data.leafId ?? null };
+	}
+
+	/** Prebuilt session tree (nodes already nested), for branch views. */
+	async getTree(): Promise<{ tree: Array<Record<string, unknown>>; leafId: string | null }> {
+		const response = await this.send({ type: "get_tree" });
+		const data = this.getData<{ tree?: Array<Record<string, unknown>>; leafId?: string | null }>(response);
+		return { tree: data.tree ?? [], leafId: data.leafId ?? null };
 	}
 
 	async switchSession(sessionPath: string): Promise<{ cancelled: boolean }> {
@@ -981,6 +1015,26 @@ class ActiveRpcBridgeProxy {
 
 	async getCommands(): Promise<Array<Record<string, unknown>>> {
 		return this.activeBridge.getCommands();
+	}
+
+	async getAvailableThinkingLevels(): Promise<ThinkingLevel[]> {
+		return this.activeBridge.getAvailableThinkingLevels();
+	}
+
+	async clearQueue(): Promise<{ steering: unknown[]; followUp: unknown[] }> {
+		return this.activeBridge.clearQueue();
+	}
+
+	async cloneSession(): Promise<Record<string, unknown>> {
+		return this.activeBridge.cloneSession();
+	}
+
+	async getEntries(): Promise<{ entries: Array<Record<string, unknown>>; leafId: string | null }> {
+		return this.activeBridge.getEntries();
+	}
+
+	async getTree(): Promise<{ tree: Array<Record<string, unknown>>; leafId: string | null }> {
+		return this.activeBridge.getTree();
 	}
 
 	async switchSession(sessionPath: string): Promise<{ cancelled: boolean }> {

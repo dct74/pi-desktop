@@ -67,6 +67,8 @@ export interface ExecuteBuiltinSlashCommandParams {
 	onCreateFreshSession: (() => boolean | Promise<boolean>) | null;
 	newSession: () => Promise<unknown>;
 	compactNow: (mode?: string) => Promise<unknown>;
+	clearQueue: () => Promise<unknown>;
+	cloneSession: () => Promise<unknown>;
 	onOpenSessionBrowser: ((query?: string) => void) | null;
 	onReloadRuntime: (() => boolean | Promise<boolean>) | null;
 	ensureSlashCommandsLoaded: (force?: boolean) => Promise<void>;
@@ -191,6 +193,8 @@ export async function executeBuiltinSlashCommand({
 	onCreateFreshSession,
 	newSession,
 	compactNow,
+	clearQueue,
+	cloneSession,
 	onOpenSessionBrowser,
 	onReloadRuntime,
 	ensureSlashCommandsLoaded,
@@ -364,6 +368,14 @@ export async function executeBuiltinSlashCommand({
 		}
 		case "compact": {
 			await compactNow(args.trim() || undefined);
+			return;
+		}
+		case "clear-queue": {
+			await clearQueue();
+			return;
+		}
+		case "clone": {
+			await cloneSession();
 			return;
 		}
 		case "resume": {

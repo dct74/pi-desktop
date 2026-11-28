@@ -398,14 +398,13 @@ function formatThinkingDisplayName(level: ThinkingLevel): string {
 			return "medium";
 		case "high":
 			return "high";
-		case "xhigh":
-			return "xhigh";
 		default:
-			return "off";
+			// pi may add levels (e.g. "max"); show whatever it reports.
+			return level;
 	}
 }
 
-const THINKING_LEVEL_CYCLE_ORDER: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
+const THINKING_LEVEL_CYCLE_ORDER: ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 function uiIcon(name: "edit" | "retry" | "copy" | "attach" | "send" | "stop" | "spinner" | "spark" | "terminal" | "git"): TemplateResult {
 	switch (name) {
@@ -457,6 +456,8 @@ export class ChatView {
 	/** How many trailing messages the timeline renders; grows when the user loads earlier history. */
 	private messageWindowRequested: number = DEFAULT_VISIBLE_MESSAGES;
 	private messageWindowLoading = false;
+	/** Levels pi reports for the active model; falls back to the static cycle order. */
+	private availableThinkingLevels: ThinkingLevel[] = THINKING_LEVEL_CYCLE_ORDER;
 	private inputText = "";
 	private state: RpcSessionState | null = null;
 	private isConnected = false;
@@ -475,6 +476,7 @@ export class ChatView {
 	private onBeginRenameCurrentSession: (() => boolean | Promise<boolean>) | null = null;
 	private onRenameCurrentSession: ((nextName: string) => boolean | Promise<boolean>) | null = null;
 	private onCreateFreshSession: (() => boolean | Promise<boolean>) | null = null;
+	private onSessionCloned: ((sessionPath: string | null) => void) | null = null;
 	private onReloadRuntime: (() => boolean | Promise<boolean>) | null = null;
 	private onOpenSessionBrowser: ((query?: string) => void) | null = null;
 	private onOpenShortcuts: (() => void) | null = null;
@@ -671,6 +673,10 @@ export class ChatView {
 
 	setOnCreateFreshSession(cb: () => boolean | Promise<boolean>): void {
 		this.onCreateFreshSession = cb;
+	}
+
+	setOnSessionCloned(cb: (sessionPath: string | null) => void): void {
+		this.onSessionCloned = cb;
 	}
 
 	setOnReloadRuntime(cb: () => boolean | Promise<boolean>): void {
@@ -1449,6 +1455,8 @@ export class ChatView {
 			onCreateFreshSession: this.onCreateFreshSession,
 			newSession: this.newSession.bind(this),
 			compactNow: this.compactNow.bind(this),
+			clearQueue: this.clearQueue.bind(this),
+			cloneSession: this.cloneSession.bind(this),
 			onOpenSessionBrowser: this.onOpenSessionBrowser,
 			onReloadRuntime: this.onReloadRuntime,
 			ensureSlashCommandsLoaded: this.ensureSlashCommandsLoaded.bind(this),
@@ -1727,7 +1735,42 @@ export class ChatView {
 			this.loadProviderAuthStatus(true),
 			this.loadOAuthProviderCatalog(true),
 			this.loadModelCatalog(true),
+			this.refreshAvailableThinkingLevels(),
 		]);
+	}
+
+	/** pi knows which levels the active model accepts; don't hardcode the list. */
+	async refreshAvailableThinkingLevels(): Promise<void> {
+		try {
+			const levels = await rpcBridge.getAvailableThinkingLevels();
+			if (levels.length === 0) return;
+			this.availableThinkingLevels = levels;
+			this.render();
+		} catch (err) {
+			console.warn("Failed to load available thinking levels:", err);
+		}
+	}
+
+	async clearQueue(): Promise<void> {
+		try {
+			const cleared = await rpcBridge.clearQueue();
+			const count = cleared.steering.length + cleared.followUp.length;
+			this.pushNotice(count > 0 ? `Cleared ${count} queued message${count === 1 ? "" : "s"}` : "Queue was already empty", "info");
+			await this.refreshFromBackend();
+		} catch (err) {
+			this.pushNotice(`Failed to clear queue: ${err instanceof Error ? err.message : String(err)}`, "error");
+		}
+	}
+
+	async cloneSession(): Promise<void> {
+		try {
+			const result = await rpcBridge.cloneSession();
+			const sessionPath = typeof result.sessionFile === "string" ? result.sessionFile : null;
+			this.pushNotice("Cloned session", "success");
+			this.onSessionCloned?.(sessionPath);
+		} catch (err) {
+			this.pushNotice(`Failed to clone session: ${err instanceof Error ? err.message : String(err)}`, "error");
+		}
 	}
 
 	private mapBackendMessages(backendMessages: Array<Record<string, unknown>>): UiMessage[] {
@@ -1897,7 +1940,7 @@ export class ChatView {
 
 	private async cycleThinkingLevel(direction: 1 | -1 = 1): Promise<void> {
 		if (this.settingThinking) return;
-		const order = THINKING_LEVEL_CYCLE_ORDER;
+		const order = this.availableThinkingLevels.length > 0 ? this.availableThinkingLevels : THINKING_LEVEL_CYCLE_ORDER;
 		let cursor = Math.max(0, order.indexOf((this.state?.thinkingLevel ?? "off") as ThinkingLevel));
 
 		for (let attempt = 0; attempt < order.length; attempt += 1) {
@@ -4486,6 +4529,7 @@ export class ChatView {
 			settingThinking: this.settingThinking,
 			thinkingValue,
 			thinkingLabel,
+			thinkingLevels: this.availableThinkingLevels,
 			currentProvider,
 			currentModelId,
 			currentModelValue,

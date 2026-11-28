@@ -50,6 +50,8 @@ export const BUILTIN_SLASH_COMMANDS: BuiltinSlashCommandDefinition[] = [
 	{ name: "logout", description: "No arg opens model picker auth actions; /logout <provider> clears auth.json credentials" },
 	{ name: "new", description: "Start fresh session tab" },
 	{ name: "compact", description: "Manually compact context, /compact <instructions> optional" },
+	{ name: "clear-queue", description: "Drop queued steering and follow-up messages" },
+	{ name: "clone", description: "Copy the current session into a new one" },
 	{ name: "resume", description: "Open session browser, /resume <query> pre-fills search" },
 	{ name: "reload", description: "Reload runtime (bridge restart + state/models/commands refresh)" },
 	{ name: "quit", description: "Quit Desktop app" },
