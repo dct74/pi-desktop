@@ -3,8 +3,10 @@
  */
 
 import { Command, type Child } from "@tauri-apps/plugin-shell";
-import { FitAddon } from "@xterm/addon-fit";
-import { Terminal } from "@xterm/xterm";
+// xterm is heavy and only needed once the docked terminal is actually shown,
+// so the runtime is imported on demand (see ensureTerminal).
+import type { FitAddon } from "@xterm/addon-fit";
+import type { Terminal } from "@xterm/xterm";
 import { html, render } from "lit";
 
 type ShellKind = "posix" | "powershell" | "cmd";
@@ -118,6 +120,7 @@ export class TerminalPanel {
 	private onCommandComplete: ((event: TerminalCommandCompleteEvent) => void | Promise<void>) | null = null;
 
 	private xterm: Terminal | null = null;
+	private terminalInit: Promise<void> | null = null;
 	private fitAddon: FitAddon | null = null;
 	private resizeObserver: ResizeObserver | null = null;
 
@@ -161,7 +164,7 @@ export class TerminalPanel {
 	async runCommand(commandText: string): Promise<void> {
 		const command = commandText.trim();
 		if (!command) return;
-		this.ensureTerminal();
+		void this.ensureTerminal();
 		this.focusInput();
 		if (this.running) {
 			this.queuedCommands.push(command);
@@ -190,13 +193,31 @@ export class TerminalPanel {
 		};
 	}
 
-	private ensureTerminal(): void {
+	private ensureTerminal(): Promise<void> {
+		if (this.terminalInit) return this.terminalInit;
+		this.terminalInit = this.initializeTerminal();
+		return this.terminalInit;
+	}
+
+	private async initializeTerminal(): Promise<void> {
 		const viewport = this.container.querySelector<HTMLElement>("#terminal-viewport");
-		if (!viewport) return;
+		if (!viewport) {
+			this.terminalInit = null;
+			return;
+		}
+
+		const [{ Terminal: TerminalCtor }, { FitAddon: FitAddonCtor }] = await Promise.all([
+			import("@xterm/xterm"),
+			import("@xterm/addon-fit"),
+		]);
+		if (!viewport.isConnected) {
+			this.terminalInit = null;
+			return;
+		}
 
 		if (!this.xterm) {
-			this.fitAddon = new FitAddon();
-			this.xterm = new Terminal({
+			this.fitAddon = new FitAddonCtor();
+			this.xterm = new TerminalCtor({
 				cursorBlink: true,
 				cursorStyle: "bar",
 				cursorWidth: 2,
@@ -1042,7 +1063,7 @@ export class TerminalPanel {
 		`;
 
 		render(template, this.container);
-		this.ensureTerminal();
+		void this.ensureTerminal();
 		this.applyTheme();
 		this.fitAddon?.fit();
 	}

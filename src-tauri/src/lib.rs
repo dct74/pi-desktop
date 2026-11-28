@@ -2020,26 +2020,36 @@ fn pi_cli_update_command(package_name: Option<&str>) -> String {
 }
 
 /// One JSON request to pi.dev; the previous check shelled out to `npm view`,
-/// which cost ~2s and depended on a working npm install.
+/// which cost ~2s and depended on a working npm install. Uses curl because a
+/// linked TLS stack would add several MB to the bundle for one small request.
 fn fetch_latest_pi_release(timeout: std::time::Duration) -> Result<Option<LatestPiRelease>, String> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(timeout)
-        .build()
-        .map_err(|e| format!("Failed to build HTTP client: {}", e))?;
+    let mut cmd = Command::new("curl");
+    cmd.arg("-sS")
+        .arg("-f")
+        .arg("--max-time")
+        .arg(timeout.as_secs().to_string())
+        .arg("-H")
+        .arg("accept: application/json")
+        .arg(PI_LATEST_VERSION_URL)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
 
-    let response = client
-        .get(PI_LATEST_VERSION_URL)
-        .header(reqwest::header::ACCEPT, "application/json")
-        .send()
-        .map_err(|e| format!("Failed to reach {}: {}", PI_LATEST_VERSION_URL, e))?;
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
 
-    if !response.status().is_success() {
+    let output = cmd
+        .output()
+        .map_err(|e| format!("Failed to run curl: {}", e))?;
+
+    if !output.status.success() {
         return Ok(None);
     }
 
-    let body = response
-        .text()
-        .map_err(|e| format!("Failed to read version response: {}", e))?;
+    let body = String::from_utf8_lossy(&output.stdout);
     Ok(parse_latest_pi_release(&body))
 }
 

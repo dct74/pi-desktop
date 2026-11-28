@@ -3093,7 +3093,8 @@ async function initialize(): Promise<void> {
 	try {
 		connectionError = null;
 		renderApp();
-		mountSettingsPanel();
+		// The settings panel is built on first open (see requestOpenSettingsPanel);
+		// constructing it at startup only spends memory on a pane nobody asked for.
 		// Ensure creatorskill exists on first run (copied from packaged assets if available)
 		await packagesView?.ensureCreatorSkillInstalled();
 		// Refresh discovered resources so Packages view shows the new skill immediately
