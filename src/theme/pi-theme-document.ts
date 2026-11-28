@@ -84,8 +84,16 @@ interface PiThemeDocument {
 	name: string;
 	vars: Record<string, string | number>;
 	colors: Record<(typeof PI_THEME_REQUIRED_COLOR_TOKENS)[number], string | number>;
-	piDesktop: Record<string, unknown>;
 }
+
+/**
+ * Desktop-only appearance metadata lives in a reserved `vars` entry because pi's
+ * theme schema is strict (`additionalProperties: false` on the document): an
+ * extra top-level `piDesktop` key made pi reject every theme we wrote with
+ * "/piDesktop: schema is false". `vars` allows arbitrary names whose values are
+ * strings or integers, and pi only resolves the ones a color references.
+ */
+export const PI_THEME_DESKTOP_META_VAR = "_piDesktopMeta";
 
 function variantDefaults(variant: PiThemeVariant): {
 	muted: string;
@@ -218,10 +226,19 @@ export function buildPiThemeDocument(options: BuildPiThemeDocumentOptions): PiTh
 		bashMode: success,
 	};
 
+	const desktopMeta = {
+		source: options.source ?? "pi-desktop-theme-v1",
+		variant: options.variant,
+		contrast: options.contrast,
+		codeThemeId: options.codeThemeId,
+		fonts: options.fonts,
+		opaqueWindows: options.opaqueWindows,
+	};
+
 	return {
 		$schema: PI_THEME_SCHEMA_URL,
 		name: options.name,
-		vars,
+		vars: { ...vars, [PI_THEME_DESKTOP_META_VAR]: JSON.stringify(desktopMeta) },
 		colors: {
 			accent: "accent",
 			border: "border",
@@ -275,15 +292,35 @@ export function buildPiThemeDocument(options: BuildPiThemeDocumentOptions): PiTh
 			thinkingXhigh: "thinkingXhigh",
 			bashMode: "bashMode",
 		},
-		piDesktop: {
-			source: options.source ?? "pi-desktop-theme-v1",
-			variant: options.variant,
-			contrast: options.contrast,
-			codeThemeId: options.codeThemeId,
-			fonts: options.fonts,
-			opaqueWindows: options.opaqueWindows,
-		},
 	};
+}
+
+/**
+ * Desktop metadata for a theme document: the current `vars` entry, or the
+ * legacy top-level `piDesktop` block written by earlier builds.
+ */
+export function readPiThemeDesktopMeta(input: unknown): Record<string, unknown> | null {
+	if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+	const doc = input as Record<string, unknown>;
+	const vars = doc.vars;
+	if (vars && typeof vars === "object" && !Array.isArray(vars)) {
+		const raw = (vars as Record<string, unknown>)[PI_THEME_DESKTOP_META_VAR];
+		if (typeof raw === "string" && raw.trim()) {
+			try {
+				const parsed = JSON.parse(raw);
+				if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+					return parsed as Record<string, unknown>;
+				}
+			} catch {
+				// Fall through to the legacy location.
+			}
+		}
+	}
+	const legacy = doc.piDesktop;
+	if (legacy && typeof legacy === "object" && !Array.isArray(legacy)) {
+		return legacy as Record<string, unknown>;
+	}
+	return null;
 }
 
 export function isThemeDocumentSchemaCompatible(input: unknown): boolean {

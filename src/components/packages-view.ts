@@ -10,6 +10,7 @@ import { collectBuiltInOAuthProviderIds } from "../auth/provider-auth.js";
 import { isExtensionConfigIntent } from "../extensions/extension-command-intent.js";
 import { extensionCommandUsageHint, withExtensionCommandUsageHint } from "../extensions/extension-command-hints.js";
 import { getBundledThemesStatus, isBundledThemeId, removeBundledThemes, restoreBundledThemes } from "../theme/bundled-themes.js";
+import { readPiThemeDesktopMeta } from "../theme/pi-theme-document.js";
 
 interface CatalogPackageItem {
 	name: string;
@@ -2824,9 +2825,9 @@ export class PackagesView {
 	}
 
 	private inferThemeVariant(doc: Record<string, unknown>, fileName: string): "light" | "dark" {
-		const meta = doc.piDesktop;
-		if (meta && typeof meta === "object" && !Array.isArray(meta)) {
-			const variant = (meta as Record<string, unknown>).variant;
+		const meta = readPiThemeDesktopMeta(doc);
+		if (meta) {
+			const variant = meta.variant;
 			if (variant === "light" || variant === "dark") return variant;
 		}
 		const background = this.themeBackgroundColor(doc);

@@ -22,7 +22,7 @@ import {
 	rpcBridge,
 } from "../rpc/bridge.js";
 import { applyDesktopTheme, getResolvedDesktopTheme, readStoredDesktopTheme, type DesktopThemeMode } from "../theme/theme-manager.js";
-import { buildPiThemeDocument } from "../theme/pi-theme-document.js";
+import { buildPiThemeDocument, readPiThemeDesktopMeta } from "../theme/pi-theme-document.js";
 
 interface ThemeOption {
 	id: string;
@@ -567,9 +567,9 @@ export class SettingsPanel {
 			if (byDirectBackground) return byDirectBackground;
 		}
 
-		const meta = theme.piDesktop;
-		if (meta && typeof meta === "object" && !Array.isArray(meta)) {
-			const variant = (meta as Record<string, unknown>).variant;
+		const meta = readPiThemeDesktopMeta(theme);
+		if (meta) {
+			const variant = meta.variant;
 			if (variant === "light" || variant === "dark") return variant;
 		}
 		const normalizedId = id.toLowerCase();
@@ -586,11 +586,10 @@ export class SettingsPanel {
 		codeFont: string | null;
 		translucentSidebar: boolean | null;
 	} {
-		const meta = theme.piDesktop;
-		if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
+		const m = readPiThemeDesktopMeta(theme);
+		if (!m) {
 			return { contrast: null, uiFont: null, codeFont: null, translucentSidebar: null };
 		}
-		const m = meta as Record<string, unknown>;
 		const contrast = typeof m.contrast === "number" && Number.isFinite(m.contrast)
 			? Math.max(0, Math.min(100, Math.round(m.contrast)))
 			: null;
