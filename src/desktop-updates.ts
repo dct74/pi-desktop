@@ -39,7 +39,9 @@ export interface DesktopUpdateStatus {
 	note: string | null;
 }
 
-const REPO_OWNER = "gustavonline";
+// Fork note: the app checks its own releases, not the upstream ones, otherwise
+// "Latest" shows an older upstream version than the installed fork build.
+const REPO_OWNER = "dct74";
 const REPO_NAME = "pi-desktop";
 const RELEASES_BASE_URL = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases`;
 const RELEASES_LATEST_API_URL = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest`;

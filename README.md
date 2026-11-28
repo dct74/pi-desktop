@@ -16,8 +16,8 @@
 A native-feeling desktop shell for the **Pi Coding Agent** CLI (`pi --mode rpc`).
 
 <p align="left">
-  <a href="https://github.com/gustavonline/pi-desktop/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/gustavonline/pi-desktop/ci.yml?branch=main&style=for-the-badge" /></a>
-  <a href="https://github.com/gustavonline/pi-desktop/releases"><img alt="Release" src="https://img.shields.io/github/v/release/gustavonline/pi-desktop?include_prereleases&style=for-the-badge" /></a>
+  <a href="https://github.com/dct74/pi-desktop/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/dct74/pi-desktop/ci.yml?branch=main&style=for-the-badge" /></a>
+  <a href="https://github.com/dct74/pi-desktop/releases"><img alt="Release" src="https://img.shields.io/github/v/release/dct74/pi-desktop?style=for-the-badge" /></a>
   <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-6b7280?style=for-the-badge" /></a>
 </p>
 

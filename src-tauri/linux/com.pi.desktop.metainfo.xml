@@ -13,8 +13,8 @@
       project/workspace management, and Pi CLI-backed chat workflows.
     </p>
   </description>
-  <url type="homepage">https://github.com/gustavonline/pi-desktop</url>
-  <url type="bugtracker">https://github.com/gustavonline/pi-desktop/issues</url>
+  <url type="homepage">https://github.com/dct74/pi-desktop</url>
+  <url type="bugtracker">https://github.com/dct74/pi-desktop/issues</url>
   <releases>
     <release version="0.1.8" />
   </releases>

@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.1] - 2026-11-29
+
+### Fixed
+- Settings → Updates compared the installed build against the **upstream** repository's latest release, so a fork build reported a "latest" version older than itself. Desktop update checks now read `dct74/pi-desktop` releases, and the README badges, package metadata and Linux metainfo point at the fork.
+
 ## [1.1.0] - 2026-11-29
 
 Community fork maintained on top of [gustavonline/pi-desktop](https://github.com/gustavonline/pi-desktop).

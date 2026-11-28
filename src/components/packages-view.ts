@@ -128,7 +128,7 @@ const PACKAGES_CATALOG_URL = "https://shittycodingagent.ai/packages";
 const PACKAGES_SEARCH_URL = "https://registry.npmjs.org/-/v1/search?text=keywords:pi-package&size=250";
 const RESOURCE_CREATOR_SKILL_NAME = "creatorskill";
 const DESKTOP_THEMES_PACKAGE_SOURCE = "local:pi-desktop-themes";
-const DESKTOP_THEMES_DOC_URL = "https://github.com/gustavonline/pi-desktop/blob/dev/docs/THEMES_DESKTOP_MAPPING.md";
+const DESKTOP_THEMES_DOC_URL = "https://github.com/dct74/pi-desktop/blob/main/docs/THEMES_DESKTOP_MAPPING.md";
 const AUTO_RENAME_PRIMARY_SOURCE = normalizeRecommendedSource("npm:@byteowlz/pi-auto-rename");
 const AUTO_RENAME_LEGACY_SOURCE = normalizeRecommendedSource("npm:pi-session-auto-rename");
 const AUTO_RENAME_COMMAND_NAMES = new Set(["auto-rename", "name-ai-config"]);
