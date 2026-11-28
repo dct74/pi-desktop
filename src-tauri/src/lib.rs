@@ -414,6 +414,33 @@ fn discover_npm_global_root(pi: Option<&PiProcess>) -> Option<PathBuf> {
     }
 }
 
+/// The npm scope of the CLI changed with the rename; check both.
+const PI_CLI_PACKAGE_SCOPES: [&str; 2] = ["@earendil-works", "@mariozechner"];
+
+fn pi_changelog_candidates_for_binary(binary_dir: &Path) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    for scope in PI_CLI_PACKAGE_SCOPES {
+        let package = Path::new(scope).join("pi-coding-agent").join("CHANGELOG.md");
+        candidates.push(
+            binary_dir
+                .join("..")
+                .join("lib")
+                .join("node_modules")
+                .join(&package),
+        );
+        candidates.push(binary_dir.join("..").join("node_modules").join(&package));
+        candidates.push(
+            binary_dir
+                .join("..")
+                .join("..")
+                .join("lib")
+                .join("node_modules")
+                .join(&package),
+        );
+    }
+    candidates
+}
+
 fn resolve_pi_changelog_candidates(pi: &PiProcess) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
 
@@ -438,45 +465,21 @@ fn resolve_pi_changelog_candidates(pi: &PiProcess) -> Vec<PathBuf> {
             }
             for binary in binaries {
                 if let Some(parent) = binary.parent() {
-                    candidates.push(
-                        parent
-                            .join("..")
-                            .join("lib")
-                            .join("node_modules")
-                            .join("@mariozechner")
-                            .join("pi-coding-agent")
-                            .join("CHANGELOG.md"),
-                    );
-                    candidates.push(
-                        parent
-                            .join("..")
-                            .join("node_modules")
-                            .join("@mariozechner")
-                            .join("pi-coding-agent")
-                            .join("CHANGELOG.md"),
-                    );
-                    candidates.push(
-                        parent
-                            .join("..")
-                            .join("..")
-                            .join("lib")
-                            .join("node_modules")
-                            .join("@mariozechner")
-                            .join("pi-coding-agent")
-                            .join("CHANGELOG.md"),
-                    );
+                    candidates.extend(pi_changelog_candidates_for_binary(parent));
                 }
             }
         }
     }
 
     if let Some(global_root) = discover_npm_global_root(Some(pi)) {
-        candidates.push(
-            global_root
-                .join("@mariozechner")
-                .join("pi-coding-agent")
-                .join("CHANGELOG.md"),
-        );
+        for scope in PI_CLI_PACKAGE_SCOPES {
+            candidates.push(
+                global_root
+                    .join(scope)
+                    .join("pi-coding-agent")
+                    .join("CHANGELOG.md"),
+            );
+        }
     }
 
     candidates
@@ -494,8 +497,9 @@ fn discover_pi_from_env_override() -> Option<PathBuf> {
 }
 
 fn missing_pi_cli_error(additional: Option<String>) -> String {
-    let mut message = String::from(
-        "Could not find the pi CLI.\n\nInstall it with:\n  npm install -g @mariozechner/pi-coding-agent\n\nThen restart the app.",
+    let mut message = format!(
+        "Could not find the pi CLI.\n\nInstall it with:\n  npm install -g {}\n\nThen restart the app.",
+        PI_CLI_PACKAGE_NAME
     );
     if let Some(extra) = additional {
         let trimmed = extra.trim();
@@ -1972,68 +1976,71 @@ fn get_current_pi_version(pi: &PiProcess, options: &CliStatusOptions) -> Option<
     extract_version_from_output(&combined)
 }
 
-fn get_latest_npm_cli_version(pi: Option<&PiProcess>) -> (bool, Option<String>, Option<String>) {
-    let npm_path = match discover_npm_path(pi) {
-        Some(path) => path,
-        None => {
-            return (false, None, Some("npm not found on PATH/common locations".to_string()));
-        }
-    };
+const PI_LATEST_VERSION_URL: &str = "https://pi.dev/api/latest-version";
+/// Used when the release endpoint does not name its own package.
+const PI_CLI_PACKAGE_NAME: &str = "@earendil-works/pi-coding-agent";
 
-    let mut cmd = Command::new(&npm_path);
-    cmd.arg("view")
-        .arg("@mariozechner/pi-coding-agent")
-        .arg("version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+#[derive(Clone, Debug, PartialEq)]
+struct LatestPiRelease {
+    version: String,
+    package_name: Option<String>,
+    note: Option<String>,
+}
 
-    if let Some(parent) = npm_path.parent() {
-        prepend_bin_dir_to_path(&mut cmd, parent);
+#[derive(Deserialize)]
+struct LatestPiReleaseBody {
+    version: Option<String>,
+    #[serde(rename = "packageName")]
+    package_name: Option<String>,
+    note: Option<String>,
+}
+
+fn non_empty_trimmed(value: Option<String>) -> Option<String> {
+    value
+        .map(|raw| raw.trim().to_string())
+        .filter(|trimmed| !trimmed.is_empty())
+}
+
+/// Mirrors the check the pi CLI itself runs against pi.dev.
+fn parse_latest_pi_release(body: &str) -> Option<LatestPiRelease> {
+    let parsed: LatestPiReleaseBody = serde_json::from_str(body).ok()?;
+    Some(LatestPiRelease {
+        version: non_empty_trimmed(parsed.version)?,
+        package_name: non_empty_trimmed(parsed.package_name),
+        note: non_empty_trimmed(parsed.note),
+    })
+}
+
+fn pi_cli_update_command(package_name: Option<&str>) -> String {
+    let package = package_name
+        .map(str::trim)
+        .filter(|trimmed| !trimmed.is_empty())
+        .unwrap_or(PI_CLI_PACKAGE_NAME);
+    format!("npm install -g {}@latest", package)
+}
+
+/// One JSON request to pi.dev; the previous check shelled out to `npm view`,
+/// which cost ~2s and depended on a working npm install.
+fn fetch_latest_pi_release(timeout: std::time::Duration) -> Result<Option<LatestPiRelease>, String> {
+    let client = reqwest::blocking::Client::builder()
+        .timeout(timeout)
+        .build()
+        .map_err(|e| format!("Failed to build HTTP client: {}", e))?;
+
+    let response = client
+        .get(PI_LATEST_VERSION_URL)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .map_err(|e| format!("Failed to reach {}: {}", PI_LATEST_VERSION_URL, e))?;
+
+    if !response.status().is_success() {
+        return Ok(None);
     }
 
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    }
-
-    let output = match cmd.output() {
-        Ok(out) => out,
-        Err(err) => {
-            return (true, None, Some(format!("Failed to run npm: {}", err)));
-        }
-    };
-
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-
-    if !output.status.success() {
-        let error = if stderr.is_empty() {
-            "npm returned an error while checking latest version".to_string()
-        } else {
-            stderr
-        };
-        return (true, None, Some(error));
-    }
-
-    let latest = extract_version_from_output(&stdout).or_else(|| {
-        if stdout.is_empty() {
-            None
-        } else {
-            Some(stdout)
-        }
-    });
-
-    if latest.is_none() {
-        return (
-            true,
-            None,
-            Some("Could not parse latest CLI version from npm output".to_string()),
-        );
-    }
-
-    (true, latest, None)
+    let body = response
+        .text()
+        .map_err(|e| format!("Failed to read version response: {}", e))?;
+    Ok(parse_latest_pi_release(&body))
 }
 
 fn build_plain_command(pi: &PiProcess, options: &PiCliCommandOptions) -> Command {
@@ -2144,17 +2151,29 @@ async fn get_cli_update_status(
     let discovery = format!("{:?}", pi);
     let current_version = get_current_pi_version(&pi, &opts);
 
-    let (npm_available, latest_version, npm_note) = get_latest_npm_cli_version(Some(&pi));
+    let npm_available = discover_npm_path(Some(&pi)).is_some();
+    let latest_release = tokio::task::spawn_blocking(|| {
+        fetch_latest_pi_release(std::time::Duration::from_secs(10))
+    })
+    .await
+    .ok()
+    .and_then(|result| result.ok())
+    .flatten();
+    let latest_version = latest_release.as_ref().map(|release| release.version.clone());
 
     let can_update_in_app = matches!(pi, PiProcess::PathBinary { .. });
-    let update_command = "npm install -g @mariozechner/pi-coding-agent@latest".to_string();
+    let update_command = pi_cli_update_command(
+        latest_release
+            .as_ref()
+            .and_then(|release| release.package_name.as_deref()),
+    );
 
     let update_available = match (&current_version, &latest_version) {
         (Some(current), Some(latest)) if can_update_in_app => is_newer_version(latest, current),
         _ => false,
     };
 
-    let note = if let Some(note) = npm_note {
+    let note = if let Some(note) = latest_release.as_ref().and_then(|release| release.note.clone()) {
         Some(note)
     } else if matches!(pi, PiProcess::SidecarBinary { .. }) {
         Some(
@@ -2242,7 +2261,7 @@ async fn update_cli_via_npm() -> Result<NpmCommandResult, String> {
     let mut cmd = Command::new(&npm_path);
     cmd.arg("install")
         .arg("-g")
-        .arg("@mariozechner/pi-coding-agent@latest")
+        .arg(format!("{}@latest", PI_CLI_PACKAGE_NAME))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -2700,5 +2719,90 @@ mod session_info_tests {
         let info = parse_session_info(&session.path).expect("reparse");
         assert_eq!(info.tokens, 7);
         assert!(SESSION_TEST_PARSE_COUNT.load(Ordering::Relaxed) > after_first);
+    }
+}
+
+#[cfg(test)]
+mod cli_update_tests {
+    use super::*;
+
+    #[test]
+    fn parses_release_payload() {
+        let body = r#"{"version":" 1.8.0 ","packageName":"@earendil-works/pi-coding-agent","note":"ARM build"}"#;
+        let release = parse_latest_pi_release(body).expect("parse release");
+        assert_eq!(release.version, "1.8.0");
+        assert_eq!(release.package_name.as_deref(), Some("@earendil-works/pi-coding-agent"));
+        assert_eq!(release.note.as_deref(), Some("ARM build"));
+    }
+
+    #[test]
+    fn parses_minimal_release_payload() {
+        let release = parse_latest_pi_release(r#"{"version":"1.7.1"}"#).expect("parse release");
+        assert_eq!(release.version, "1.7.1");
+        assert_eq!(release.package_name, None);
+        assert_eq!(release.note, None);
+    }
+
+    #[test]
+    fn ignores_broken_release_payloads() {
+        assert!(parse_latest_pi_release("not json").is_none());
+        assert!(parse_latest_pi_release("{}").is_none());
+        assert!(parse_latest_pi_release(r#"{"version":"   "}"#).is_none());
+        assert!(parse_latest_pi_release(r#"{"version":42}"#).is_none());
+    }
+
+    #[test]
+    fn builds_update_command_from_release_package() {
+        assert_eq!(
+            pi_cli_update_command(Some("@earendil-works/pi-coding-agent")),
+            "npm install -g @earendil-works/pi-coding-agent@latest"
+        );
+        assert_eq!(
+            pi_cli_update_command(None),
+            "npm install -g @earendil-works/pi-coding-agent@latest"
+        );
+        assert_eq!(
+            pi_cli_update_command(Some("   ")),
+            "npm install -g @earendil-works/pi-coding-agent@latest"
+        );
+    }
+
+    /// Hits the real endpoint; run with:
+    /// cargo test fetch_live_latest_release -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn fetch_live_latest_release() {
+        let started = std::time::Instant::now();
+        let release = fetch_latest_pi_release(std::time::Duration::from_secs(10))
+            .expect("fetch latest release")
+            .expect("payload");
+        println!(
+            "latest pi release: {} (package {:?}) in {:?}",
+            release.version,
+            release.package_name,
+            started.elapsed()
+        );
+        assert!(!release.version.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod changelog_candidate_tests {
+    use super::*;
+
+    #[test]
+    fn looks_up_both_npm_scopes_next_to_the_binary() {
+        let candidates = pi_changelog_candidates_for_binary(Path::new("/opt/homebrew/bin"));
+        let rendered: Vec<String> = candidates
+            .iter()
+            .map(|path| path.to_string_lossy().to_string())
+            .collect();
+
+        assert!(rendered.contains(
+            &"/opt/homebrew/bin/../lib/node_modules/@earendil-works/pi-coding-agent/CHANGELOG.md".to_string()
+        ));
+        assert!(rendered.contains(
+            &"/opt/homebrew/bin/../lib/node_modules/@mariozechner/pi-coding-agent/CHANGELOG.md".to_string()
+        ));
     }
 }
