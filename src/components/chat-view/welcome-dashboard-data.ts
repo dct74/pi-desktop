@@ -1,9 +1,3 @@
-interface CliUpdateStatus {
-	current_version?: string | null;
-	latest_version?: string | null;
-	update_available?: boolean;
-}
-
 interface DirEntry {
 	name: string;
 	isDirectory: boolean;
@@ -11,10 +5,13 @@ interface DirEntry {
 	isSymlink: boolean;
 }
 
-export interface WelcomeDashboardInventory {
+export interface WelcomeDashboardResources {
 	skills: string[];
 	extensions: string[];
 	themes: string[];
+}
+
+export interface WelcomeDashboardCliStatus {
 	currentCliVersion: string | null;
 	latestCliVersion: string | null;
 	updateAvailable: boolean;
@@ -95,9 +92,12 @@ async function collectThemeNames(themesRoot: string): Promise<string[]> {
 		.sort((a, b) => a.localeCompare(b));
 }
 
-export async function loadWelcomeDashboardInventory(
-	fetchCliUpdateStatus: () => Promise<CliUpdateStatus>,
-): Promise<WelcomeDashboardInventory> {
+/**
+ * Counts local resources only. The CLI version deliberately stays out of this
+ * path: `get_cli_update_status` shells out to `pi --version` and a network
+ * request, and the welcome screen used to wait on it before showing anything.
+ */
+export async function loadWelcomeDashboardResources(): Promise<WelcomeDashboardResources> {
 	const { homeDir } = await import("@tauri-apps/api/path");
 	const home = await homeDir();
 	const agentRoot = joinFsPath(joinFsPath(home, ".pi"), "agent");
@@ -111,24 +111,5 @@ export async function loadWelcomeDashboardInventory(
 		collectThemeNames(themesRoot),
 	]);
 
-	let currentCliVersion: string | null = null;
-	let latestCliVersion: string | null = null;
-	let updateAvailable = false;
-	try {
-		const cliStatus = await fetchCliUpdateStatus();
-		currentCliVersion = cliStatus.current_version ?? null;
-		latestCliVersion = cliStatus.latest_version ?? null;
-		updateAvailable = Boolean(cliStatus.update_available);
-	} catch {
-		// Ignore status fetch errors for welcome state.
-	}
-
-	return {
-		skills,
-		extensions,
-		themes,
-		currentCliVersion,
-		latestCliVersion,
-		updateAvailable,
-	};
+	return { skills, extensions, themes };
 }

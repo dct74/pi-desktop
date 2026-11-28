@@ -60,7 +60,10 @@ import { deriveForkSessionName, buildForkEntryIdByMessageId, resolveForkEntryId 
 import { compactTreeLinePrefix, parseSessionTreeRows } from "./chat-view/history-tree-utils.js";
 import { renderHistoryViewerView } from "./chat-view/history-viewer-view.js";
 import type { ForkOption, HistoryTreeRow, HistoryViewerRole } from "./chat-view/history-viewer-types.js";
-import { loadWelcomeDashboardInventory } from "./chat-view/welcome-dashboard-data.js";
+import {
+	loadWelcomeDashboardResources,
+	type WelcomeDashboardCliStatus,
+} from "./chat-view/welcome-dashboard-data.js";
 import { renderCenteredWelcomeView } from "./chat-view/welcome-dashboard-view.js";
 import { renderAssistantWorkflowView } from "./chat-view/assistant-workflow-view.js";
 import { mapBackendMessages as mapBackendMessagesView } from "./chat-view/backend-message-mapper.js";
@@ -624,6 +627,12 @@ export class ChatView {
 		error: null,
 		updatedAt: 0,
 	};
+	/** Pushed from main.ts; the welcome screen never probes the network itself. */
+	private welcomeCliStatus: WelcomeDashboardCliStatus = {
+		currentCliVersion: null,
+		latestCliVersion: null,
+		updateAvailable: false,
+	};
 	private welcomeProjectMenuOpen = false;
 	private welcomeProjects: WelcomeProjectSummary[] = [];
 	private welcomeActiveProjectId: string | null = null;
@@ -669,6 +678,23 @@ export class ChatView {
 
 	setOnRenameCurrentSession(cb: (nextName: string) => boolean | Promise<boolean>): void {
 		this.onRenameCurrentSession = cb;
+	}
+
+	/** Called with the app-wide CLI status so the welcome line never awaits a probe. */
+	setCliUpdateStatus(status: { current_version?: string | null; latest_version?: string | null; update_available?: boolean } | null): void {
+		const next: WelcomeDashboardCliStatus = {
+			currentCliVersion: status?.current_version ?? null,
+			latestCliVersion: status?.latest_version ?? null,
+			updateAvailable: Boolean(status?.update_available),
+		};
+		const unchanged =
+			this.welcomeCliStatus.currentCliVersion === next.currentCliVersion &&
+			this.welcomeCliStatus.latestCliVersion === next.latestCliVersion &&
+			this.welcomeCliStatus.updateAvailable === next.updateAvailable;
+		this.welcomeCliStatus = next;
+		if (unchanged || this.projectPath) return;
+		this.welcomeDashboard = { ...this.welcomeDashboard, ...next };
+		this.render();
 	}
 
 	setOnCreateFreshSession(cb: () => boolean | Promise<boolean>): void {
@@ -4388,15 +4414,13 @@ export class ChatView {
 		this.render();
 
 		try {
-			const inventory = await loadWelcomeDashboardInventory(() => rpcBridge.getCliUpdateStatus());
+			const resources = await loadWelcomeDashboardResources();
 			this.welcomeDashboard = {
 				loading: false,
-				skills: inventory.skills,
-				extensions: inventory.extensions,
-				themes: inventory.themes,
-				currentCliVersion: inventory.currentCliVersion,
-				latestCliVersion: inventory.latestCliVersion,
-				updateAvailable: inventory.updateAvailable,
+				skills: resources.skills,
+				extensions: resources.extensions,
+				themes: resources.themes,
+				...this.welcomeCliStatus,
 				error: null,
 				updatedAt: Date.now(),
 			};

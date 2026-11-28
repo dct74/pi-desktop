@@ -2303,6 +2303,7 @@ function syncWorkspaceContextChrome(workspace: WorkspaceState | null = getActive
 
 function syncCliUpdateUiHint(): void {
 	sidebar?.setCliUpdateStatus(Boolean(cliUpdateStatus?.update_available), cliUpdateStatus?.latest_version ?? null);
+	chatView?.setCliUpdateStatus(cliUpdateStatus);
 }
 
 function syncDesktopUpdateUiHint(): void {

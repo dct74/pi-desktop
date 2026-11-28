@@ -1957,6 +1957,37 @@ fn extract_version_from_output(output: &str) -> Option<String> {
     None
 }
 
+/// `pi --version` normally returns in ~200ms, but a loaded extension can stall
+/// startup indefinitely; never let that block the CLI status probe.
+const PI_VERSION_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn output_with_timeout(mut cmd: Command, timeout: std::time::Duration) -> Option<std::process::Output> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().ok()?;
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    child.wait_with_output().ok()
+}
+
 fn get_current_pi_version(pi: &PiProcess, options: &CliStatusOptions) -> Option<String> {
     let version_opts = PiCliCommandOptions {
         args: vec!["--version".to_string()],
@@ -1966,7 +1997,7 @@ fn get_current_pi_version(pi: &PiProcess, options: &CliStatusOptions) -> Option<
         pi_path: options.pi_path.clone(),
     };
 
-    let output = build_plain_command(pi, &version_opts).output().ok()?;
+    let output = output_with_timeout(build_plain_command(pi, &version_opts), PI_VERSION_PROBE_TIMEOUT)?;
     let combined = format!(
         "{}\n{}",
         String::from_utf8_lossy(&output.stdout),
@@ -2814,5 +2845,33 @@ mod changelog_candidate_tests {
         assert!(rendered.contains(
             &"/opt/homebrew/bin/../lib/node_modules/@mariozechner/pi-coding-agent/CHANGELOG.md".to_string()
         ));
+    }
+}
+
+#[cfg(test)]
+mod process_timeout_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn returns_output_for_fast_commands() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.arg("-c").arg("echo 1.7.0");
+        let output = output_with_timeout(cmd, Duration::from_secs(5)).expect("output");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1.7.0"));
+    }
+
+    #[test]
+    fn kills_commands_that_exceed_the_timeout() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.arg("-c").arg("sleep 30");
+        let started = Instant::now();
+        let output = output_with_timeout(cmd, Duration::from_millis(300));
+        assert!(output.is_none(), "hung command must not return output");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "timeout must fire promptly, took {:?}",
+            started.elapsed()
+        );
     }
 }
