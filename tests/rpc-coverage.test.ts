@@ -83,6 +83,15 @@ test("app RPC surface covers every command the installed pi exposes", () => {
 		return;
 	}
 
+	assert.ok(!packageRoot.startsWith(path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")));
+	const piVersion = (() => {
+		try {
+			const manifest = JSON.parse(fs.readFileSync(path.join(packageRoot, "package.json"), "utf8")) as { version?: string };
+			return manifest.version ?? "unknown";
+		} catch {
+			return "unknown";
+		}
+	})();
 	const source = fs.readFileSync(path.join(packageRoot, RPC_TYPES_RELATIVE_PATH), "utf8");
 	const piCommands = readPiRpcCommandTypes(source);
 	assert.ok(piCommands.length > 20, `suspiciously few pi commands parsed: ${piCommands.length}`);
@@ -94,9 +103,9 @@ test("app RPC surface covers every command the installed pi exposes", () => {
 	assert.deepEqual(
 		missing,
 		[],
-		`pi exposes RPC commands the app does not send yet: ${missing.join(", ")} (add them to RPC_COMMAND_TYPES and bridge.ts)`,
+		`pi ${piVersion} exposes RPC commands the app does not send yet: ${missing.join(", ")} (add them to RPC_COMMAND_TYPES and bridge.ts)`,
 	);
-	assert.deepEqual(stale, [], `RPC_COMMAND_TYPES lists commands the installed pi no longer declares: ${stale.join(", ")}`);
+	assert.deepEqual(stale, [], `RPC_COMMAND_TYPES lists commands pi ${piVersion} no longer declares: ${stale.join(", ")}`);
 });
 
 test("every listed command is actually issued by the bridge", () => {
