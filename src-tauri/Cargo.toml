@@ -1,6 +1,6 @@
 [package]
 name = "pi-desktop"
-version = "1.2.1"
+version = "1.2.2"
 description = "Pi Desktop - A minimal coding agent desktop app"
 authors = ["Pi Desktop contributors"]
 edition = "2021"
