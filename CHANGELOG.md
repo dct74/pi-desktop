@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 The format is inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.1] - 2026-11-29
+
+### Fixed
+- The welcome screen waited for `get_cli_update_status` (a `pi --version` subprocess plus a pi.dev request) before replacing "Refreshing local Pi inventory…", which could leave the placeholder for over a minute. Counts now load on their own and the CLI version comes from the app-wide status that is refreshed at startup.
+- `pi --version` is now bounded by a 5s timeout, so a stalled extension can no longer keep the CLI status probe pending forever.
+
 ## [1.2.0] - 2026-11-29
 
 ### Changed
